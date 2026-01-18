@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
-import prisma from "../db/prisma.js";
-import { transporter } from "../utils/mailer";
+import prisma from "../db/prisma.ts";
+import { transporter } from "../utils/mailer.ts";
 import nodemailer from "nodemailer";
 
 const connection = new Redis({
