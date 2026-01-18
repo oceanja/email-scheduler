@@ -3,7 +3,7 @@
 A production-grade **email scheduling system** built as part of the ReachInbox assignment.  
 This project demonstrates reliable email scheduling at scale using **BullMQ + Redis**, persistence across restarts, rate limiting, and a modern dashboard UI.
 
-🎥 Demo Video : 
+🎥 Demo Video : https://drive.google.com/file/d/1QNCz-CVG1FROyhVzDP6NXfcW9-JKOPN9/view?usp=sharing
 
 ---
 
