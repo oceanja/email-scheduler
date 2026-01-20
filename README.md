@@ -26,6 +26,7 @@ This project demonstrates reliable email scheduling at scale using **BullMQ + Re
 ---
 
 ## 📂 Project Structure
+```
 email-scheduler/
 ├── backend/
 │ ├── src/
@@ -46,6 +47,7 @@ email-scheduler/
 │ ├── compose/
 │
 └── README.md
+```
 
 
 ---
@@ -101,81 +103,57 @@ Google OAuth implemented using NextAuth
 
 **On successful login**:
 
-User is redirected to dashboard
-
-Name, email & avatar are shown in UI
-
-Logout supported.
+- User is redirected to dashboard.
+- Name, email & avatar are shown in UI.
+- Logout supported.
 
 ### 🖥 Dashboard Features
 
-✅ Scheduled Emails
+✅ Scheduled Emails:
 
-View all scheduled email jobs
+- View all scheduled email jobs:
+- Shows:
+   - Recipient
+   - Subject
+   - Scheduled time
+   - Status
 
-Shows:
+✅ Sent Emails:
 
-Recipient
+- Shows only successfully sent emails
+- Displays:
+  - Recipient
+  - Subject
+  - Sent timestamp
 
-Subject
+✅ Compose Email:
+- Add recipients manually or upload CSV / TXT
+- CSV parsing & email validation
+- Configure:
+  - Start time
+  - Delay between emails
+  - Hourly sending limit
 
-Scheduled time
-
-Status
-
-✅ Sent Emails
-
-Shows only successfully sent emails
-
-Displays:
-
-Recipient
-
-Subject
-
-Sent timestamp
-
-✅ Compose Email
-
-Add recipients manually OR upload CSV / TXT
-
-CSV parsing & email validation
-
-Set:
-
-Start time
-
-Delay between emails
-
-Hourly sending limit
-
-Schedule emails via backend API
 
 ## ⚙️ Backend Architecture Overview
 
 ### 📌 Scheduling Logic
+- Email requests are **stored in PostgreSQL**
+- Jobs are **enqueued as BullMQ delayed jobs**
+- **No cron jobs** are used for scheduling
 
-Email requests are:
-
-Stored in PostgreSQL
-
-Enqueued as BullMQ delayed jobs
-
-No cron jobs used
+---
 
 ### 🔁 Persistence on Restart
+- BullMQ persists jobs in **Redis**
+- Database stores **job metadata and recipient state**
 
-BullMQ stores jobs in Redis
+**On server restart:**
+- Future jobs continue normally
+- No duplicate emails are sent
+- Scheduling does **not reset from Day 1**
 
-DB stores job & recipient state
-
-### On server restart:
-
-Future jobs continue normally
-
-No duplicate emails
-
-No reset from Day 1
+---
 
 ### ⚡ Worker Concurrency
 ```
@@ -188,26 +166,20 @@ Multiple emails can be processed safely in parallel.
 ```
 MAX_EMAILS_PER_HOUR=200
 ```
-Implemented using Redis-backed counters
+- Implemented using **Redis-backed counters**
+- Safe and consistent across **multiple workers**
 
-Safe across multiple workers
-
-When limit is exceeded:
-
-Emails are NOT dropped
-
-Jobs are rescheduled to next hour window
-
-Order is preserved as much as possible.
+**When the limit is exceeded:**
+- Emails are **not dropped**
+- Jobs are **rescheduled to the next available hour window**
+- Job execution order is preserved as much as possible
 
 ## ⚠️ Assumptions & Trade-offs
-Used global hourly rate limit instead of per-sender
+- A **global hourly rate limit** is used instead of per-sender limits
+- **Ethereal Email** is used in place of a real SMTP provider
+- The rich text editor toolbar is **UI-only** (no formatting logic applied)
+- The BullMQ worker is **started manually** and documented clearly
 
-Ethereal Email used instead of real SMTP
-
-Rich text editor toolbar is UI-only (no formatting logic)
-
-Worker is started manually (documented clearly)
 
 
 
