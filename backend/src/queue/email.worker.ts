@@ -9,16 +9,20 @@ import { emailQueue } from "./email.queue.js";
 // Dedicated client for the rate-limit counter (INCR/EXPIRE/DECR).
 const redis = new Redis(env.redis);
 
-new Worker(
+const worker = new Worker(
   "email-queue",
   async (job) => {
     const { emailJobId } = job.data;
+    console.log(`▶️  Processing job ${job.id} (campaign ${emailJobId})`);
 
     const emailJob = await prisma.emailJob.findUnique({
       where: { id: emailJobId },
     });
 
-    if (!emailJob) return;
+    if (!emailJob) {
+      console.log(`⚠️  Campaign ${emailJobId} not found — skipping (likely cancelled)`);
+      return;
+    }
 
     // Effective hourly cap = the lower of the job's chosen limit and the
     // global safety limit, so a single job can never exceed the system cap.
@@ -101,5 +105,15 @@ new Worker(
     concurrency: env.workerConcurrency,
   }
 );
+
+worker.on("failed", (job, err) => {
+  console.error(`❌ Job ${job?.id} failed:`, err?.message || err);
+});
+worker.on("error", (err) => {
+  console.error("❌ Worker error:", err?.message || err);
+});
+worker.on("ready", () => {
+  console.log("✅ Worker connected to Redis and ready");
+});
 
 console.log("Email worker started");
