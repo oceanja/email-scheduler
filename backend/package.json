@@ -4,18 +4,26 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "tsx watch src/index.ts"
+    "dev": "tsx watch src/index.ts",
+    "worker": "tsx watch src/queue/email.worker.ts",
+    "start": "tsx src/index.ts",
+    "start:worker": "tsx src/queue/email.worker.ts",
+    "start:all": "tsx src/start.ts",
+    "postinstall": "prisma generate",
+    "build": "tsc"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
   "devDependencies": {
+    "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",
     "@types/node": "^25.0.9",
-    "ts-node-dev": "^2.0.0",
-    "tsx": "^4.21.0",
+    "@types/nodemailer": "^7.0.4",
     "typescript": "^5.9.3"
   },
   "dependencies": {
@@ -25,6 +33,7 @@
     "express": "^5.2.1",
     "ioredis": "^5.9.2",
     "nodemailer": "^7.0.12",
-    "prisma": "^6.19.2"
+    "prisma": "^6.19.2",
+    "tsx": "^4.21.0"
   }
 }

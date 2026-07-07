@@ -1,12 +1,6 @@
 import { Queue } from "bullmq";
-import { Redis } from "ioredis";
-
-const connection = new Redis({
-  host: "127.0.0.1",
-  port: 6379,
-maxRetriesPerRequest: null
-});
+import { env } from "../env.js";
 
 export const emailQueue = new Queue("email-queue", {
-  connection,
+  connection: env.redis,
 });

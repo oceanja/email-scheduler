@@ -8,7 +8,8 @@ interface ScheduleEmailInput {
   startTime: string;
   delayBetweenEmails: number;
   hourlyLimit: number;
-  userId: string;
+  userEmail: string;
+  userName: string | null;
 }
 
 export const scheduleEmailService = async (data: ScheduleEmailInput) => {
@@ -19,9 +20,17 @@ export const scheduleEmailService = async (data: ScheduleEmailInput) => {
     startTime,
     delayBetweenEmails,
     hourlyLimit,
-    userId,
+    userEmail,
+    userName,
   } = data;
 
+  // Ensure the sender exists (created on first use) so the EmailJob foreign
+  // key is always valid — no hardcoded user id required.
+  const user = await prisma.user.upsert({
+    where: { email: userEmail },
+    update: userName ? { name: userName } : {},
+    create: { email: userEmail, name: userName },
+  });
 
   const job = await prisma.emailJob.create({
     data: {
@@ -30,10 +39,9 @@ export const scheduleEmailService = async (data: ScheduleEmailInput) => {
       startTime: new Date(startTime),
       delayBetweenEmails,
       hourlyLimit,
-      userId,
+      userId: user.id,
     },
   });
-
 
   const recipientsData = emails.map((email, index) => ({
     email,
@@ -47,17 +55,13 @@ export const scheduleEmailService = async (data: ScheduleEmailInput) => {
     data: recipientsData,
   });
 
-  
   await emailQueue.add(
     "send-email",
     {
       emailJobId: job.id,
     },
     {
-      delay: Math.max(
-        new Date(startTime).getTime() - Date.now(),
-        0
-      ),
+      delay: Math.max(new Date(startTime).getTime() - Date.now(), 0),
       removeOnComplete: true,
       attempts: 3,
     }

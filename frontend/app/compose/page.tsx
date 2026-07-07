@@ -1,191 +1,192 @@
-'use client'
-import React, { useState } from 'react';
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import {
   ArrowLeft,
-  Paperclip,
-  Clock,
-  ChevronDown,
-  Undo,
-  Redo,
-  Bold,
-  Italic,
-  Underline,
-  AlignLeft,
-  List,
-  ListOrdered,
-  Quote,
+  Upload,
   X,
-  Upload
-} from 'lucide-react';
+  Send,
+  Clock,
+  Users,
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+} from "lucide-react";
+import AppShell from "../../components/AppShell";
+import { api } from "../../lib/api";
 
-export default function ComposeEmail() {
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const inputCls =
+  "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all";
+
+type Notice = { type: "error" | "success"; text: string } | null;
+
+function Compose() {
+  const { data: session } = useSession();
+  const router = useRouter();
+  const fileRef = useRef<HTMLInputElement>(null);
+
   const [recipients, setRecipients] = useState<string[]>([]);
-  const [recipientInput, setRecipientInput] = useState('recipient@example.com');
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
-  const [delay, setDelay] = useState('');
-  const [hourlyLimit, setHourlyLimit] = useState('');
-  const [fileError, setFileError] = useState<string | null>(null);
+  const [recipientInput, setRecipientInput] = useState("");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [delay, setDelay] = useState("5");
+  const [hourlyLimit, setHourlyLimit] = useState("100");
+  const [notice, setNotice] = useState<Notice>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  const addRecipient = (email: string) => {
-    if (email && emailRegex.test(email) && !recipients.includes(email)) {
-      setRecipients((prev) => [...prev, email]);
-      setRecipientInput('');
+  const addRecipient = (raw: string) => {
+    const email = raw.trim();
+    if (!email) return;
+    if (!emailRegex.test(email)) {
+      setNotice({ type: "error", text: `Invalid email: ${email}` });
+      return;
     }
+    setRecipients((prev) => (prev.includes(email) ? prev : [...prev, email]));
+    setRecipientInput("");
+    setNotice(null);
   };
 
-  const removeRecipient = (email: string) => {
-    setRecipients(recipients.filter((r) => r !== email));
-  };
+  const removeRecipient = (email: string) =>
+    setRecipients((prev) => prev.filter((r) => r !== email));
 
   const handleFileUpload = (file: File) => {
     const reader = new FileReader();
-
     reader.onload = (e) => {
-      try {
-        const text = e.target?.result as string;
+      const text = (e.target?.result as string) || "";
+      const parsed = text
+        .split(/[\n,;\s]+/)
+        .map((s) => s.trim())
+        .filter((s) => emailRegex.test(s));
 
-        const emails = text
-          .split(/[\n,]/)
-          .map((e) => e.trim())
-          .filter((e) => emailRegex.test(e));
-
-        setRecipients((prev) => {
-          const merged = new Set([...prev, ...emails]);
-          return Array.from(merged);
-        });
-
-        setFileError(null);
-      } catch {
-        setFileError('Failed to parse file');
+      if (parsed.length === 0) {
+        setNotice({ type: "error", text: "No valid emails found in file." });
+        return;
       }
+      setRecipients((prev) => Array.from(new Set([...prev, ...parsed])));
+      setNotice({ type: "success", text: `Added ${parsed.length} email(s) from file.` });
     };
-
+    reader.onerror = () => setNotice({ type: "error", text: "Failed to read file." });
     reader.readAsText(file);
   };
 
-  const handleScheduleEmail = async () => {
-    // ---------- FRONTEND VALIDATION ----------
-    if (!subject.trim()) {
-      alert('Subject is required');
+  const delayNum = Number(delay);
+  const limitNum = Number(hourlyLimit);
+
+  const validation = useMemo(() => {
+    if (!subject.trim()) return "Subject is required";
+    if (!body.trim()) return "Email body is required";
+    if (recipients.length === 0) return "Add at least one recipient";
+    if (isNaN(delayNum) || delayNum < 0) return "Delay must be a non-negative number";
+    if (isNaN(limitNum) || limitNum <= 0) return "Hourly limit must be greater than 0";
+    return null;
+  }, [subject, body, recipients, delayNum, limitNum]);
+
+  const handleSubmit = async () => {
+    if (validation) {
+      setNotice({ type: "error", text: validation });
       return;
     }
-
-    if (!body.trim()) {
-      alert('Email body is required');
-      return;
-    }
-
-    if (recipients.length === 0) {
-      alert('Please add at least one recipient');
-      return;
-    }
-
-    const invalidEmail = recipients.find((e) => !emailRegex.test(e));
-    if (invalidEmail) {
-      alert(`Invalid email detected: ${invalidEmail}`);
-      return;
-    }
-
-    const delayNum = Number(delay);
-    if (isNaN(delayNum) || delayNum < 0) {
-      alert('Delay must be a valid non-negative number');
-      return;
-    }
-
-    const hourlyLimitNum = Number(hourlyLimit);
-    if (isNaN(hourlyLimitNum) || hourlyLimitNum <= 0) {
-      alert('Hourly limit must be greater than 0');
-      return;
-    }
-
-    // ---------- API CALL ----------
+    setSubmitting(true);
+    setNotice(null);
     try {
-      const res = await fetch('http://localhost:4000/api/email/schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subject: subject.trim(),
-          body: body.trim(),
-          emails: recipients,
-          startTime: new Date().toISOString(),
-          delayBetweenEmails: delayNum,
-          hourlyLimit: hourlyLimitNum,
-        }),
+      await api.schedule({
+        subject: subject.trim(),
+        body: body.trim(),
+        emails: recipients,
+        startTime: startTime
+          ? new Date(startTime).toISOString()
+          : new Date().toISOString(),
+        delayBetweenEmails: delayNum,
+        hourlyLimit: limitNum,
+        userEmail: session?.user?.email ?? null,
+        userName: session?.user?.name ?? null,
       });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || 'Failed');
-
-      alert('Email scheduled successfully');
+      setNotice({ type: "success", text: "Scheduled! Redirecting…" });
+      setTimeout(() => router.push("/dashboard"), 700);
     } catch (err) {
-      console.error(err);
-      alert('Scheduling failed');
+      setNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Scheduling failed",
+      });
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6">
-      <div className="max-w-6xl mx-auto">
-        <div className="bg-white rounded-2xl shadow-xl overflow-hidden border border-gray-200">
-
-          {/* Header */}
-          <div className="border-b border-gray-200 px-8 py-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-4">
-                <button className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
-                  <ArrowLeft className="w-5 h-5 text-gray-600" />
-                </button>
-                <h1 className="text-xl font-semibold text-gray-900">
-                  Compose New Email
-                </h1>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button className="p-2.5 hover:bg-gray-100 rounded-lg transition-colors">
-                  <Paperclip className="w-5 h-5 text-emerald-600" />
-                </button>
-
-                <button className="p-2.5 hover:bg-gray-100 rounded-lg transition-colors">
-                  <Clock className="w-5 h-5 text-emerald-600" />
-                </button>
-
-                <button
-                  onClick={handleScheduleEmail}
-                  className="px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-semibold rounded-lg shadow-lg shadow-emerald-200 hover:shadow-xl transition-all"
-                >
-                  Send Later
-                </button>
-              </div>
-            </div>
+    <>
+      <header className="bg-white border-b border-gray-200 px-8 py-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => router.push("/dashboard")}
+              className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5 text-gray-600" />
+            </button>
+            <h1 className="text-lg font-semibold text-gray-900">Compose Email</h1>
           </div>
+          <button
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 disabled:opacity-60 text-white font-semibold rounded-lg shadow-lg shadow-emerald-200 transition-all"
+          >
+            {submitting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : startTime ? (
+              <Clock className="w-4 h-4" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+            {startTime ? "Schedule" : "Send Now"}
+          </button>
+        </div>
+      </header>
 
-          {/* Form */}
-          <div className="px-8 py-6">
-
-            {/* From */}
-            <div className="flex items-center py-4 border-b border-gray-100">
-              <label className="w-24 text-sm font-medium text-gray-700">From</label>
-              <span className="text-sm text-gray-900">oceanjayant629@gmail.com</span>
-              <ChevronDown className="ml-2 w-4 h-4 text-gray-400" />
+      <div className="flex-1 overflow-y-auto p-8">
+        <div className="max-w-3xl mx-auto">
+          {notice && (
+            <div
+              className={`mb-5 flex items-center gap-2 px-4 py-3 rounded-xl text-sm ${
+                notice.type === "error"
+                  ? "bg-red-50 text-red-700 border border-red-200"
+                  : "bg-green-50 text-green-700 border border-green-200"
+              }`}
+            >
+              {notice.type === "error" ? (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              {notice.text}
             </div>
+          )}
 
-            {/* To */}
-            <div className="flex items-start py-4 border-b border-gray-100">
-              <label className="w-24 text-sm font-medium text-gray-700 pt-2">To</label>
+          <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+            {/* From */}
+            <Row label="From">
+              <span className="text-sm text-gray-900">
+                {session?.user?.email ?? "you@example.com"}
+              </span>
+            </Row>
+
+            {/* Recipients */}
+            <Row label="To" align="start">
               <div className="flex-1">
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 items-center">
                   {recipients.map((email) => (
                     <span
                       key={email}
-                      className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-full text-sm font-medium border border-emerald-200"
+                      className="flex items-center gap-1.5 pl-3 pr-2 py-1 bg-emerald-50 text-emerald-700 rounded-full text-sm font-medium border border-emerald-200"
                     >
                       {email}
                       <button
                         onClick={() => removeRecipient(email)}
-                        className="hover:bg-emerald-100 rounded-full p-0.5 transition-colors"
+                        className="hover:bg-emerald-100 rounded-full p-0.5"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -195,103 +196,137 @@ export default function ComposeEmail() {
                     value={recipientInput}
                     onChange={(e) => setRecipientInput(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (e.key === "Enter" || e.key === ",") {
                         e.preventDefault();
                         addRecipient(recipientInput);
                       }
                     }}
-                    placeholder="recipient@example.com"
-                    className="min-w-[220px] text-sm text-gray-500 focus:outline-none placeholder-gray-400"
+                    onBlur={() => recipientInput && addRecipient(recipientInput)}
+                    placeholder="Add recipient & press Enter"
+                    className="flex-1 min-w-[220px] text-sm text-gray-700 focus:outline-none placeholder-gray-400 py-1"
                   />
                 </div>
 
-                <input
-                  type="file"
-                  accept=".csv,.txt"
-                  id="email-upload"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      handleFileUpload(e.target.files[0]);
-                    }
-                  }}
-                />
-
-                <button
-                  onClick={() =>
-                    document.getElementById('email-upload')?.click()
-                  }
-                  className="text-sm text-emerald-600 hover:text-emerald-700 font-medium mt-2 flex items-center gap-2 transition-colors"
-                >
-                  <Upload className="w-4 h-4" />
-                  Upload List
-                </button>
-
-                {fileError && (
-                  <p className="text-sm text-red-500 mt-1">{fileError}</p>
-                )}
+                <div className="flex items-center gap-4 mt-2">
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".csv,.txt"
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files?.[0]) handleFileUpload(e.target.files[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    onClick={() => fileRef.current?.click()}
+                    className="text-sm text-emerald-600 hover:text-emerald-700 font-medium flex items-center gap-1.5"
+                  >
+                    <Upload className="w-4 h-4" />
+                    Upload CSV / TXT
+                  </button>
+                  <span className="text-xs text-gray-400 flex items-center gap-1">
+                    <Users className="w-3 h-3" />
+                    {recipients.length} recipient{recipients.length === 1 ? "" : "s"}
+                  </span>
+                </div>
               </div>
-            </div>
+            </Row>
 
             {/* Subject */}
-            <div className="flex items-center py-4 border-b border-gray-100">
-              <label className="w-24 text-sm font-medium text-gray-700">Subject</label>
+            <Row label="Subject">
               <input
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Subject"
                 className="flex-1 text-sm text-gray-700 focus:outline-none placeholder-gray-400"
               />
-            </div>
+            </Row>
 
-            {/* Delay & Limit */}
-            <div className="flex gap-6 py-4 border-b border-gray-100">
-              <div className="flex items-center gap-3">
-                <label className="text-sm font-medium text-gray-700">
-                  Delay between 2 emails
-                </label>
+            {/* Scheduling controls */}
+            <div className="px-6 py-4 border-b border-gray-100 grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <Field label="Start time">
                 <input
-                  placeholder="00"
+                  type="datetime-local"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                  className={inputCls}
+                />
+                <span className="text-[11px] text-gray-400">Empty = send now</span>
+              </Field>
+              <Field label="Delay between emails (sec)">
+                <input
+                  type="number"
+                  min={0}
                   value={delay}
                   onChange={(e) => setDelay(e.target.value)}
-                  className="w-20 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                  className={inputCls}
                 />
-              </div>
-              <div className="flex items-center gap-3">
-                <label className="text-sm font-medium text-gray-700">
-                  Hourly Limit
-                </label>
+              </Field>
+              <Field label="Hourly limit">
                 <input
-                  placeholder="00"
+                  type="number"
+                  min={1}
                   value={hourlyLimit}
                   onChange={(e) => setHourlyLimit(e.target.value)}
-                  className="w-20 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                  className={inputCls}
                 />
-              </div>
+              </Field>
             </div>
 
             {/* Body */}
-            <textarea
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Type Your Reply..."
-              className="w-full min-h-64 py-6 text-sm text-gray-700 resize-none focus:outline-none placeholder-gray-400"
-            />
-
-            {/* Toolbar */}
-            <div className="flex gap-1 border-t border-gray-100 pt-4">
-              {[Undo, Redo, Bold, Italic, Underline, AlignLeft, List, ListOrdered, Quote].map(
-                (Icon, i) => (
-                  <button key={i} className="p-2 hover:bg-gray-100 rounded transition-colors">
-                    <Icon className="w-4 h-4 text-gray-600" />
-                  </button>
-                )
-              )}
+            <div className="px-6 py-4">
+              <textarea
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Write your message…"
+                className="w-full min-h-64 text-sm text-gray-700 resize-y focus:outline-none placeholder-gray-400"
+              />
+              <p className="text-xs text-gray-400 text-right">
+                {body.length} characters
+              </p>
             </div>
-
           </div>
         </div>
       </div>
+    </>
+  );
+}
+
+function Row({
+  label,
+  children,
+  align = "center",
+}: {
+  label: string;
+  children: React.ReactNode;
+  align?: "center" | "start";
+}) {
+  return (
+    <div
+      className={`flex ${
+        align === "start" ? "items-start" : "items-center"
+      } gap-4 px-6 py-4 border-b border-gray-100`}
+    >
+      <label className="w-20 text-sm font-medium text-gray-500 pt-1">{label}</label>
+      {children}
     </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-xs font-medium text-gray-500">{label}</label>
+      {children}
+    </div>
+  );
+}
+
+export default function Page() {
+  return (
+    <AppShell>
+      <Compose />
+    </AppShell>
   );
 }

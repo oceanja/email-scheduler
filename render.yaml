@@ -1,0 +1,36 @@
+# Render Blueprint — backend API + BullMQ worker in one free web service.
+# Docs: https://render.com/docs/blueprint-spec
+#
+# Secrets (sync: false) are entered in the Render dashboard, not committed here.
+services:
+  - type: web
+    name: email-scheduler-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install && npx prisma migrate deploy
+    startCommand: npm run start:all
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL      # Neon Postgres connection string
+        sync: false
+      - key: REDIS_URL         # Upstash Redis URL (rediss://...)
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        value: ReachInbox <no-reply@reachinbox.dev>
+      - key: MAX_EMAILS_PER_HOUR
+        value: "200"
+      - key: WORKER_CONCURRENCY
+        value: "5"
+      - key: FRONTEND_URL      # your Vercel URL (set after deploying frontend)
+        sync: false
